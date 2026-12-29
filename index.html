@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Маркировка Игрушки | Честный Знак</title>
+    <!-- © Мочалин Максим -->
+    <style>
+        :root { --primary: #2c3e50; --accent: #3498db; --danger: #e74c3c; --success: #27ae60; --bg: #f4f7f6; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; padding: 20px; background: var(--bg); color: var(--primary); display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; }
+        header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 2px solid #ddd; padding-bottom: 10px; }
+        h1 { margin: 0; font-size: 1.5rem; } .copyright { font-size: 0.8rem; color: #777; }
+        .container { display: grid; grid-template-columns: 1fr 400px; gap: 20px; flex: 1; overflow: hidden; }
+        .panel { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); display: flex; flex-direction: column; overflow-y: auto; }
+        .btn-group { display: flex; gap: 10px; margin-bottom: 15px; flex-wrap: wrap; }
+        button { padding: 10px 15px; border: none; border-radius: 4px; cursor: pointer; font-weight: 600; transition: opacity 0.2s; background: var(--accent); color: white; }
+        button:hover { opacity: 0.9; } button.secondary { background: #95a5a6; } button.danger { background: var(--danger); } button.success { background: var(--success); } button.pdf-btn { background: #e67e22; }
+        textarea { width: 100%; height: 100px; resize: vertical; padding: 10px; border: 1px solid #ddd; border-radius: 4px; font-family: monospace; font-size: 14px; margin-bottom: 10px; }
+        .queue-container { flex: 1; overflow-y: auto; border: 1px solid #eee; margin-top: 10px; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+        th, td { padding: 8px; text-align: left; border-bottom: 1px solid #eee; } th { background: #f8f9fa; position: sticky; top: 0; }
+        .code-cell { font-family: monospace; font-size: 0.8rem; color: #555; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .preview-area { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; border: 2px dashed #ccc; height: 150px; position: relative; margin-bottom: 15px; background: #fafafa; }
+        .label-preview { width: 20mm; height: 20mm; border: 1px solid #ddd; display: flex; align-items: center; justify-content: center; background: white; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        .status-log { margin-top: 10px; font-size: 0.85rem; max-height: 120px; overflow-y: auto; width: 100%; border-top: 1px solid #eee; padding-top: 5px; }
+        .log-entry { margin-bottom: 4px; padding: 2px 5px; border-radius: 3px; }
+        .log-ok { background: #d4edda; color: #155724; } .log-err { background: #f8d7da; color: #721c24; } .log-info { background: #d1ecf1; color: #0c5460; }
+        #scanner-trap { position: absolute; opacity: 0; top: -1000px; }
+        @media print {
+            body * { visibility: hidden; } #print-area, #print-area * { visibility: visible; }
+            #print-area { position: absolute; left: 0; top: 0; width: 100%; margin: 0; padding: 0; }
+            .print-page { width: 210mm; page-break-after: always; display: flex; flex-wrap: wrap; padding: 10mm; box-sizing: border-box; gap: 5mm; }
+            .label-print { width: 20mm; height: 20mm; display: flex; align-items: center; justify-content: center; }
+            .label-print img { width: 16mm !important; height: 16mm !important; }
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div>
+        <h1>Генератор этикеток «Честный Знак»</h1>
+        <div>Товарная группа: <strong>Игрушки</strong> (Постановление №819)</div>
+    </div>
+    <div class="copyright">© Мочалин Максим</div>
+</header>
+
+<div class="container">
+    <!-- Left Panel: Input & Processing -->
+    <div class="panel">
+        <div class="btn-group">
+            <button onclick="app.processInput()">Обработать ввод</button>
+            <button class="secondary" onclick="document.getElementById('file-pdf').click()">📂 Загрузить PDF</button>
+            <input type="file" id="file-pdf" accept=".pdf" style="display:none" onchange="app.handlePdfUpload(this)">
+        </div>
+        
+        <textarea id="raw-input" placeholder="Сюда попадут данные со сканера...&#10;Также можно вставить список кодов из Excel."></textarea>
+        
+        <div class="status-log" id="log-container"></div>
+    </div>
+
+    <!-- Right Panel: Queue & Preview -->
+    <div class="panel">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+            <h3>Очередь печати (<span id="queue-count">0</span>)</h3>
+            <button class="danger" style="padding:5px 10px; font-size:0.8rem;" onclick="app.clearQueue()">Очистить всё</button>
+        </div>
+        
+        <div class="queue-container">
+            <table id="queue-table">
+                <thead>
+                    <tr>
+                        <th>Тип</th>
+                        <th>Код (фрагмент)</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <!-- Rows will be added here -->
+                </tbody>
+            </table>
+        </div>
+
+        <div style="margin-top: 20px; border-top: 1px solid #eee; padding-top: 15px;">
+            <h4>Предпросмотр (последний)</h4>
+            <div class="preview-area">
+                <div id="preview-label" class="label-preview">
+                    <span style="color:#ccc; text-align:center;">Нет данных</span>
+                </div>
+            </div>
+            
+            <div class="btn-group" style="justify-content: space-between;">
+                <button class="success" style="flex:1" onclick="app.printLabelsPhysical()">🖨️ Печать (Принтер)</button>
+                <button class="pdf-btn" style="flex:1" onclick="app.generatePdfFile()">💾 Сохранить в PDF</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Hidden Print Container -->
+<div id="print-area"></div>
+<div id="scanner-trap"></div>
+
+<!-- LIBRARIES -->
+<script src="bwip-min.js"></script> 
+<script src="html5-qrcode.min.js"></script>
+<script src="jspdf.umd.min.js"></script>
+
+<!-- FIX FOR JSPDF GLOBAL ACCESS -->
+<script>
+    if (window.jspdf && window.jspdf.jsPDF) {
+        window.jsPDF = window.jspdf.jsPDF;
+    }
+</script>
+
+<script type="module">
+    import * as pdfjsLib from './pdf.mjs';
+    pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.mjs';
+    window.pdfjsLib = pdfjsLib;
+</script>
+
+<script>
+/**
+ * Application Logic
+ * © Мочалин Максим
+ */
+const App = {
+    state: {
+        currentCode: null,
+        queue: [], 
+        scannerBuffer: '',
+        scannerTimer: null
+    },
+
+    init() {
+        this.setupScannerListener();
+        this.log('Приложение готово.', 'info');
+    },
+
+    setupScannerListener() {
+        window.addEventListener('keydown', (e) => {
+            if (e.ctrlKey || e.altKey || e.metaKey) return;
+            
+            const char = e.key;
+            if (char.length === 1) {
+                this.state.scannerBuffer += char;
+                clearTimeout(this.state.scannerTimer);
+                
+                this.state.scannerTimer = setTimeout(() => {
+                    const raw = this.state.scannerBuffer;
+                    this.state.scannerBuffer = '';
+                    
+                    if (raw.length > 10) {
+                        document.getElementById('raw-input').value = raw.trim();
+                        this.processInput();
+                    }
+                }, 100);
+            }
+        });
+    },
+
+    processInput() {
+        const rawInput = document.getElementById('raw-input').value.trim();
+        if (!rawInput) return;
+
+        const lines = rawInput.split(/[\r\n]+/);
+        let successCount = 0;
+
+        lines.forEach(line => {
+            const cleanLine = line.trim();
+            if (!cleanLine) return;
+
+            try {
+                let clean = cleanLine.replace(/^\]d2/, '');
+                clean = clean.replace(/[\x00-\x1C\x1E-\x1F]/g, ''); 
+                
+                const len = clean.length;
+                let reconstructed = '';
+                let type = '';
+
+                // Используем текстовые метки <FNC1> и <GS> для bwip-js с parsefnc
+                if (len === 83) {
+                    // Полный код (п.49)
+                    if (clean.substring(0,2) !== '01' || clean.substring(16,18) !== '21' || clean.substring(31,33) !== '91' || clean.substring(37,39) !== '92') {
+                        throw new Error('Нарушена структура полного кода');
+                    }
+                    const gtin = clean.substring(2, 16);
+                    const serial = clean.substring(18, 31);
+                    const key = clean.substring(33, 37);
+                    const crypto = clean.substring(39, 83);
+                    
+                    reconstructed = `<FNC1>01${gtin}<GS>21${serial}<GS>91${key}<GS>92${crypto}`;
+                    type = 'Полный';
+                } else if (len === 30) {
+                    // Укороченный код (п.50)
+                    if (clean.substring(0,2) !== '01' || clean.substring(16,18) !== '21' || clean.substring(24,26) !== '93') {
+                        throw new Error('Нарушена структура укороченного кода');
+                    }
+                    const gtin = clean.substring(2, 16);
+                    const serial = clean.substring(18, 24);
+                    const check = clean.substring(26, 30);
+                    
+                    // GS только перед 93
+                    reconstructed = `<FNC1>01${gtin}21${serial}<GS>93${check}`;
+                    type = 'Укороч.';
+                } else {
+                    throw new Error(`Неверная длина: ${len}`);
+                }
+
+                this.addToQueue(reconstructed, type);
+                this.renderPreview(reconstructed);
+                successCount++;
+
+            } catch (err) {
+                this.log(`Ошибка в строке "${cleanLine.substring(0,10)}...": ${err.message}`, 'err');
+            }
+        });
+
+        if (successCount > 0) {
+            this.log(`Успешно обработано кодов: ${successCount}`, 'ok');
+            document.getElementById('raw-input').value = ''; 
+        }
+    },
+
+    addToQueue(codeStr, type) {
+        let canvasDataUrl = null;
+        try {
+            const canvas = document.createElement('canvas');
+            // Включаем parsefnc для обработки меток <FNC1> и <GS>
+            bwipjs.toCanvas(canvas, {
+                bcid: 'datamatrix',
+                text: codeStr, 
+                scale: 5,
+                padding: 0,
+                includetext: false,
+                parsefnc: true 
+            });
+            canvasDataUrl = canvas.toDataURL();
+        } catch (e) {
+            this.log('Ошибка генерации изображения для очереди: ' + e.message, 'err');
+        }
+
+        // Для отображения в таблице убираем служебные метки
+        const displayCode = codeStr.replace(/<FNC1>|<GS>/g, '.');
+
+        this.state.queue.push({ code: displayCode, type, img: canvasDataUrl });
+        this.updateQueueTable();
+    },
+
+    updateQueueTable() {
+        const tbody = document.querySelector('#queue-table tbody');
+        tbody.innerHTML = '';
+        document.getElementById('queue-count').textContent = this.state.queue.length;
+
+        const startIdx = Math.max(0, this.state.queue.length - 100);
+        
+        for (let i = this.state.queue.length - 1; i >= startIdx; i--) {
+            const item = this.state.queue[i];
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${item.type}</td>
+                <td class="code-cell">${item.code.substring(0, 20)}...</td>
+                <td><button class="danger" style="padding:2px 6px; font-size:0.7rem;" onclick="app.removeFromQueue(${i})">✕</button></td>
+            `;
+            tbody.appendChild(tr);
+        }
+    },
+
+    removeFromQueue(index) {
+        this.state.queue.splice(index, 1);
+        this.updateQueueTable();
+    },
+
+    clearQueue() {
+        this.state.queue = [];
+        this.state.currentCode = null;
+        this.updateQueueTable();
+        document.getElementById('preview-label').innerHTML = '<span style="color:#ccc; text-align:center;">Нет данных</span>';
+        this.log('Очередь и превью очищены', 'info');
+    },
+
+    renderPreview(codeStr) {
+        const container = document.getElementById('preview-label');
+        container.innerHTML = ''; 
+
+        try {
+            const canvas = document.createElement('canvas');
+            // Включаем parsefnc для обработки меток <FNC1> и <GS>
+            bwipjs.toCanvas(canvas, {
+                bcid: 'datamatrix',
+                text: codeStr,
+                scale: 5,
+                padding: 0,
+                includetext: false,
+                parsefnc: true
+            });
+            canvas.style.width = '16mm';
+            canvas.style.height = '16mm';
+            container.appendChild(canvas);
+        } catch (e) {
+            container.innerHTML = `<span style="color:red; font-size:12px;">Ошибка: ${e.message}</span>`;
+        }
+    },
+
+    async handlePdfUpload(input) {
+        if (!window.pdfjsLib) {
+            alert('Библиотека PDF.js еще не загрузилась. Подождите несколько секунд.');
+            return;
+        }
+
+        const file = input.files[0];
+        if (!file) return;
+
+        this.log(`Загрузка PDF: ${file.name}...`, 'info');
+        
+        try {
+            const arrayBuffer = await file.arrayBuffer();
+            const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            
+            this.log(`Страниц в PDF: ${pdf.numPages}`, 'info');
+            const results = [];
+
+            const qrScanner = new Html5Qrcode("scanner-trap"); 
+
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const viewport = page.getViewport({ scale: 2.0 });
+                
+                const canvas = document.createElement('canvas');
+                const context = canvas.getContext('2d');
+                canvas.width = viewport.width;
+                canvas.height = viewport.height;
+
+                await page.render({ canvasContext: context, viewport: viewport }).promise;
+
+                const blob = await new Promise(resolve => canvas.toBlob(resolve));
+                
+                try {
+                    const decodedText = await qrScanner.scanFile(blob, false);
+                    if (decodedText) {
+                        results.push(decodedText);
+                        this.log(`Стр. ${i}: Код найден`, 'ok');
+                    }
+                } catch (scanErr) {
+                    // Игнорируем ошибки отсутствия кода на странице
+                }
+            }
+
+            if (results.length > 0) {
+                document.getElementById('raw-input').value = results.join('\n');
+                this.log(`Распознавание завершено. Найдено кодов: ${results.length}`, 'ok');
+                this.processInput();
+            } else {
+                this.log('В документе не найдено ни одного DataMatrix', 'err');
+            }
+
+        } catch (err) {
+            this.log(`Ошибка обработки PDF: ${err.message}`, 'err');
+            console.error(err);
+        }
+        
+        input.value = '';
+    },
+
+    // Печать на физический принтер (через диалог браузера)
+    printLabelsPhysical() {
+        if (this.state.queue.length === 0) {
+            alert('Очередь пуста.');
+            return;
+        }
+
+        const printArea = document.getElementById('print-area');
+        printArea.innerHTML = '';
+
+        const pageDiv = document.createElement('div');
+        pageDiv.className = 'print-page';
+
+        this.state.queue.forEach(item => {
+            if (item.img) {
+                const labelDiv = document.createElement('div');
+                labelDiv.className = 'label-print';
+                const img = document.createElement('img');
+                img.src = item.img;
+                labelDiv.appendChild(img);
+                pageDiv.appendChild(labelDiv);
+            }
+        });
+
+        printArea.appendChild(pageDiv);
+        window.print();
+    },
+
+    // Генерация PDF файла программно (1 код = 1 страница 20x20мм)
+    generatePdfFile() {
+        if (this.state.queue.length === 0) {
+            alert('Очередь пуста.');
+            return;
+        }
+
+        // Проверка наличия jsPDF после фикса
+        if (typeof window.jsPDF === 'undefined') {
+            alert('Библиотека jsPDF не загружена. Проверьте наличие файла jspdf.umd.min.js и перезагрузите страницу.');
+            return;
+        }
+
+        try {
+            // Создаем документ с размером страницы 20x20 мм
+            const doc = new window.jsPDF({
+                orientation: 'portrait',
+                unit: 'mm',
+                format: [20, 20]
+            });
+
+            this.state.queue.forEach((item, index) => {
+                if (index > 0) doc.addPage([20, 20]);
+                
+                if (item.img) {
+                    // Добавляем изображение по центру (2мм отступ)
+                    doc.addImage(item.img, 'PNG', 2, 2, 16, 16);
+                }
+            });
+
+            doc.save('chestny_znak_labels.pdf');
+            this.log(`PDF файл с ${this.state.queue.length} этикетками сохранен.`, 'ok');
+        } catch (e) {
+            this.log(`Ошибка создания PDF: ${e.message}`, 'err');
+            console.error(e);
+        }
+    },
+
+    log(msg, type='info') {
+        const container = document.getElementById('log-container');
+        const div = document.createElement('div');
+        div.className = `log-entry log-${type}`;
+        div.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+        container.prepend(div);
+    }
+};
+
+window.addEventListener('DOMContentLoaded', () => {
+    App.init();
+});
+
+window.app = App;
+</script>
+</body>
+</html>
